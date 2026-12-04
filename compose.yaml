@@ -34,6 +34,10 @@ services:
       PGSSLMODE: disable
       DB_SCHEMA: ecommerce
       APP_RUNTIME: docker
+      # Unset on macOS/Linux. scripts/devctl.sh sets polling on Windows, where
+      # Docker Desktop bind mounts do not deliver file events to the reloader.
+      WATCHFILES_FORCE_POLLING:
+      WATCHFILES_POLL_DELAY_MS:
     volumes:
       - .:/app
     depends_on:

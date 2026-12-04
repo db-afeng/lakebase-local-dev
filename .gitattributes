@@ -1,0 +1,16 @@
+# Scripts and files read inside Linux containers must keep LF line endings,
+# even on Windows clones with core.autocrlf=true.
+* text=auto
+*.sh text eol=lf
+*.py text eol=lf
+*.mjs text eol=lf
+*.config text eol=lf
+*.config.example text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf
+*.conf text eol=lf
+*.ini text eol=lf
+*.mako text eol=lf
+Dockerfile text eol=lf
+Makefile text eol=lf
+.githooks/* text eol=lf

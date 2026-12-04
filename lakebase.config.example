@@ -1,16 +1,24 @@
-# Lakebase development settings for an externally managed project.
-#
-# Copy this file to lakebase.config (Git-ignored) and fill in the first three
-# values. Every line keeps the VAR="${VAR:-default}" form, so an exported
-# environment variable always overrides the file.
+# Local development settings. Run `make init` (or `bash scripts/init.sh`) to
+# create lakebase.config (Git-ignored) from this file interactively, or copy it
+# and edit the values. Every line keeps the VAR="${VAR:-default}" form, so an
+# exported environment variable always overrides the file.
 
+# Development runtime: docker (Docker Compose with PostgreSQL and Nginx) or
+# native (local Python 3.12+ and Node.js 20+ processes with in-memory PGlite).
+DEV_RUNTIME="${DEV_RUNTIME:-}"
+
+# Machine type: macos, windows (Git Bash), or linux. Empty means auto-detect.
+DEV_PLATFORM="${DEV_PLATFORM:-}"
+
+# Lakebase settings for an externally managed project (make dev-lakebase).
 # 1. Lakebase project ID: the part after projects/ (for example datacart-your-name).
 LAKEBASE_PROJECT_NAME="${LAKEBASE_PROJECT_NAME:-}"
 
 # 2. Databricks CLI profile to use. No profile is selected by default.
 LAKEBASE_PROFILE="${LAKEBASE_PROFILE:-}"
 
-# 3. PostgreSQL OAuth role: your workspace user name (for example you@example.com).
+# 3. PostgreSQL OAuth role, usually your workspace user name (for example
+#    you@example.com). Empty uses the profile's signed-in Databricks user.
 LAKEBASE_PG_ROLE="${LAKEBASE_PG_ROLE:-}"
 
 # The defaults below normally need no changes.

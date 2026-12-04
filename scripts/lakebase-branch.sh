@@ -241,24 +241,33 @@ assert_expected_checkout
 
 [[ -f "$CONFIG_FILE" ]] || {
     echo "Missing $CONFIG_FILE." >&2
-    echo "Create it from the tracked example, then set your project, profile, and role:" >&2
-    echo "  cp lakebase.config.example lakebase.config" >&2
+    echo "Run 'make init' (or 'bash scripts/init.sh') to create it, or copy lakebase.config.example." >&2
     exit 1
 }
+# Tolerate CRLF line endings from Windows editors; values never contain CR.
 # shellcheck disable=SC1090
-source "$CONFIG_FILE"
+eval "$(tr -d '\r' <"$CONFIG_FILE")"
 
 if [[ -z "$LAKEBASE_PROJECT_NAME" ]]; then
-    echo "Set LAKEBASE_PROJECT_NAME to an existing Lakebase project in lakebase.config or your environment." >&2
+    echo "Set LAKEBASE_PROJECT_NAME to an existing Lakebase project: run 'make init', edit lakebase.config, or export it." >&2
     exit 1
 fi
 
-for tool in databricks jq python3; do
-    command -v "$tool" >/dev/null 2>&1 || {
+for tool in databricks jq; do
+    type -P "$tool" >/dev/null 2>&1 || {
         echo "$tool is required for Lakebase development" >&2
         exit 1
     }
 done
+
+IS_MSYS=false
+if [[ "${OSTYPE:-}" == msys* || "${OSTYPE:-}" == cygwin* ]]; then
+    IS_MSYS=true
+    # Git Bash must pass CLI JSON arguments and slash-prefixed resource IDs unchanged.
+    export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
+    # Native Windows jq and Databricks CLI emit CRLF; normalize before Bash uses IDs and tokens.
+    jq() { command jq "$@" | tr -d '\r'; }
+fi
 
 if ! databricks postgres --help >/dev/null 2>&1; then
     echo "Databricks CLI Lakebase commands are unavailable; upgrade the CLI." >&2
@@ -266,12 +275,16 @@ if ! databricks postgres --help >/dev/null 2>&1; then
 fi
 
 if [[ -z "$LAKEBASE_PROFILE" ]]; then
-    echo "Choose a Databricks profile: LAKEBASE_PROFILE=<profile> make dev-lakebase" >&2
+    echo "Choose a Databricks profile: run 'make init', or LAKEBASE_PROFILE=<profile> make dev-lakebase" >&2
     exit 1
 fi
 
 databricks_cli() {
-    databricks "$@" --profile "$LAKEBASE_PROFILE"
+    if [[ "$IS_MSYS" == "true" ]]; then
+        databricks "$@" --profile "$LAKEBASE_PROFILE" | tr -d '\r'
+    else
+        databricks "$@" --profile "$LAKEBASE_PROFILE"
+    fi
 }
 
 GIT_USER_RAW="$(git -C "$REPO_ROOT" config user.name || true)"
@@ -283,6 +296,11 @@ LAKEBASE_BRANCH="$(
 
 CURRENT_USER_JSON="$(databricks_cli current-user me -o json)"
 CURRENT_USER_NAME="$(jq -er '.userName // .user_name' <<<"$CURRENT_USER_JSON")"
+if [[ -z "$LAKEBASE_PG_ROLE" ]]; then
+    # The OAuth token belongs to this user, so it is the natural PostgreSQL role.
+    LAKEBASE_PG_ROLE="$CURRENT_USER_NAME"
+    echo "LAKEBASE_PG_ROLE is not set; using your Databricks user $LAKEBASE_PG_ROLE."
+fi
 DB_USER="$LAKEBASE_PG_ROLE"
 PROJECT_PATH="projects/${LAKEBASE_PROJECT_NAME}"
 LAKEBASE_BRANCH_PATH="${PROJECT_PATH}/branches/${LAKEBASE_BRANCH}"

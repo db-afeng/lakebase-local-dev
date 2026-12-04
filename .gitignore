@@ -6,6 +6,7 @@ venv/
 .env
 .env.lakebase
 lakebase.config
+lakebase.config.tmp.*
 lakebase-branch-post-commit.log
 
 # Node
@@ -29,3 +30,4 @@ npm-debug.log*
 frontend/dist/
 .ruff_cache/
 .env.lakebase.tmp.*
+.dev/

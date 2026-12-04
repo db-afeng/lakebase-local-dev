@@ -27,7 +27,7 @@ class ReviewIn(BaseModel):
 
 def _get_active_promos(cur) -> dict[int, dict]:
     """Fetch active promotions keyed by product_id. Returns empty dict if table missing."""
-    promo_table = get_promotions_table()
+    promo_table = get_promotions_table(cur.connection)
     if not promo_table:
         return {}
     try:
@@ -94,7 +94,7 @@ def list_products(
             if loyalty_active:
                 loyalty_select = ", FLOOR(p.price)::INT AS loyalty_points_earned"
 
-            description_select = ", p.description" if column_exists("products", "description") else ""
+            description_select = ", p.description" if column_exists("products", "description", conn) else ""
 
             cur.execute(
                 f"""
@@ -152,7 +152,7 @@ def get_product(product_id: int):
     with pool.connection() as conn:
         with conn.cursor() as cur:
             loyalty_select = ", FLOOR(p.price)::INT AS loyalty_points_earned" if loyalty_active else ""
-            description_select = ", p.description" if column_exists("products", "description") else ""
+            description_select = ", p.description" if column_exists("products", "description", conn) else ""
 
             cur.execute(
                 f"""

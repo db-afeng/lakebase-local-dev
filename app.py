@@ -46,6 +46,23 @@ def health():
     return {"status": "ok", "app": "DataCart Storefront"}
 
 
+@app.get("/api/ready")
+def ready():
+    """Readiness probe: the database answers and the storefront schema exists."""
+    from fastapi.responses import JSONResponse
+    from server.db import pool, DB_SCHEMA
+
+    try:
+        with pool.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(f"SELECT 1 FROM {DB_SCHEMA}.products LIMIT 1")
+                cur.fetchall()
+    except Exception as e:
+        logger.warning(f"Readiness check failed: {type(e).__name__}")
+        return JSONResponse(status_code=503, content={"status": "unavailable"})
+    return {"status": "ready"}
+
+
 @app.get("/api/runtime")
 def runtime():
     return get_runtime_info()

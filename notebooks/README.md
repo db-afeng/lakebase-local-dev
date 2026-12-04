@@ -101,8 +101,9 @@ names or tokens in the notebooks. For local validation, use the explicitly chose
 databricks ssh connect --profile lakebase-workshop --name datacart-validation
 ```
 
-For local Docker development against branches of the prepared project, copy
-`lakebase.config.example` to `lakebase.config` (Git-ignored), then set:
+For local development (Docker or native) against branches of the prepared
+project, run `make init` and enter these settings, or copy
+`lakebase.config.example` to the Git-ignored `lakebase.config` and set:
 
 ```bash
 LAKEBASE_PROJECT_NAME="your-project-id"
