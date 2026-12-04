@@ -8,7 +8,10 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+
+from shell_support import bash_executable, tool_path
 
 SOURCE = Path(__file__).resolve().parents[1]
 
@@ -197,6 +200,102 @@ class GitHooksTest(unittest.TestCase):
         self.manage("install")
         result = self.git("hook", "run", "post-checkout", "--", "old", "new", "1", check=False)
         self.assertEqual(result.returncode, 0)
+
+
+class PostCheckoutHookTest(unittest.TestCase):
+    """The repository's real .githooks/post-checkout with a stub branch manager."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="datacart post-checkout ")
+        self.addCleanup(self.temp.cleanup)
+        self.base = Path(self.temp.name).resolve()
+        self.repo = self.base / "repo"
+        (self.repo / ".githooks").mkdir(parents=True)
+        (self.repo / "scripts").mkdir()
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        self.env.update(HOME=self.base.as_posix(), GIT_CONFIG_GLOBAL=str(self.base / "global.config"),
+                        GIT_CONFIG_NOSYSTEM="1", PATH=tool_path())
+        shutil.copy2(SOURCE / ".githooks/post-checkout", self.repo / ".githooks/post-checkout")
+        # The Windows branch launches the worker through the real interpreter finder.
+        shutil.copy2(SOURCE / "scripts/python.sh", self.repo / "scripts/python.sh")
+        self.manager = self.repo / "scripts/lakebase-branch.sh"
+        write_lf(self.manager, '#!/usr/bin/env bash\nprintf "args:%s\\n" "$*"\nexit "${STUB_STATUS:-0}"\n')
+        self.manager.chmod(0o755)
+        self.log = self.repo / "lakebase-branch-post-commit.log"
+        for args in (("init", "-q"), ("config", "user.name", "Hook Test"),
+                     ("config", "user.email", "test@example.invalid"), ("add", "."),
+                     ("commit", "-qm", "fixture"), ("config", "core.hooksPath", ".githooks")):
+            subprocess.run(["git", *args], cwd=self.repo, env=self.env, check=True, capture_output=True)
+
+    def bash(self, *args, env=None):
+        return subprocess.run([bash_executable(), *args], cwd=self.repo, env=dict(self.env, **(env or {})),
+                              text=True, capture_output=True, timeout=30)
+
+    def wait_for_log(self, text, timeout=15):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if self.log.exists() and text in self.log.read_text():
+                return self.log.read_text()
+            time.sleep(0.1)
+        self.fail(f"{text!r} never appeared in the hook log: {self.log.read_text() if self.log.exists() else ''}")
+
+    def test_worker_mode_records_success_and_failure(self):
+        hook = ".githooks/post-checkout"
+        self.bash(hook, "--run-provisioning", self.manager.as_posix(), self.log.as_posix(), "refs/heads/x@1")
+        self.assertIn("args:--expected-checkout-id refs/heads/x@1", self.log.read_text())
+        self.assertIn("post-checkout: refs/heads/x@1 succeeded", self.log.read_text())
+        self.bash(hook, "--run-provisioning", self.manager.as_posix(), self.log.as_posix(), "refs/heads/y@2",
+                  env={"STUB_STATUS": "3"})
+        self.assertIn("post-checkout: refs/heads/y@2 failed\npost-checkout: exit status 3", self.log.read_text())
+
+    def test_branch_checkout_provisions_in_the_background(self):
+        result = subprocess.run(["git", "checkout", "-q", "-b", "feature/hook"], cwd=self.repo, env=self.env,
+                                capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        text = self.wait_for_log("succeeded")
+        self.assertTrue(text.startswith("post-checkout: refs/heads/feature/hook@"), text)
+        self.assertIn("running", text)
+        if os.name == "nt":
+            # The detached worker logs just before it exits; Windows will not delete
+            # a directory that a running process is using.
+            time.sleep(2)
+
+    def test_file_checkout_and_forwarded_calls_are_ignored(self):
+        self.bash(".githooks/post-checkout", "old", "new", "0")
+        self.bash(".githooks/post-checkout", "old", "new", "1", env={"DATACART_SKIP_POST_CHECKOUT": "1"})
+        self.assertFalse(self.log.exists())
+
+    def run_windows_branch(self, launcher):
+        """Run the hook's Git Bash branch on any platform with a stub launcher and cygpath."""
+        write_lf(self.repo / "scripts/python.sh", "#!/usr/bin/env bash\n" + launcher)
+        stub_bin = self.base / "bin"
+        stub_bin.mkdir()
+        write_lf(stub_bin / "cygpath", '#!/usr/bin/env bash\nprintf "WIN:%s\\n" "$2"\n')
+        (stub_bin / "cygpath").chmod(0o755)
+        path = os.pathsep.join([str(stub_bin), self.env["PATH"]])
+        result = self.bash("-c", 'OSTYPE=msys; source .githooks/post-checkout "$@"', "hook", "old", "new", "1",
+                           env={"PATH": path, "ARGV_LOG": str(self.base / "argv.log")})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return self.log.read_text()
+
+    def test_windows_launcher_receives_the_worker_command(self):
+        text = self.run_windows_branch('printf "%s\\0" "$@" >"$ARGV_LOG"\n')
+        argv = (self.base / "argv.log").read_text().split("\0")
+        self.assertEqual(argv[:2], ["-I", "-c"])
+        self.assertIn("CREATE_NEW_CONSOLE", argv[2])
+        checkout_id = text.split()[1]
+        self.assertEqual(argv[-6:-1], [".githooks/post-checkout", "--run-provisioning",
+                                       f"{self.repo.as_posix()}/scripts/lakebase-branch.sh",
+                                       f"{self.repo.as_posix()}/lakebase-branch-post-commit.log", checkout_id])
+        self.assertTrue(argv[-7].startswith("WIN:"), argv)
+        self.assertEqual(text, f"post-checkout: {checkout_id} running\n")
+
+    def test_windows_launch_failure_is_logged_for_synchronous_fallback(self):
+        text = self.run_windows_branch('echo "Python 3.9+ is required." >&2\nexit 1\n')
+        self.assertIn(" running\n", text)
+        self.assertIn("Python 3.9+ is required.", text)
+        self.assertTrue(text.rstrip().endswith("failed"), text)
+        self.assertNotIn("succeeded", text)
 
 
 if __name__ == "__main__":

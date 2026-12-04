@@ -2,8 +2,14 @@
 
 set -euo pipefail
 
+# Callers on Windows (Git Bash) may disable MSYS path conversion for other tools.
+# Native git.exe cannot resolve this script's /c/... directory without it.
+unset MSYS_NO_PATHCONV MSYS2_ARG_CONV_EXCL
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel)"
+# Pass the directory as the working directory rather than an argument, so native
+# git never has to interpret an MSYS-style path; its output is a Windows path.
+REPO_ROOT="$(cd "$SCRIPT_DIR" && git rev-parse --show-toplevel | tr -d '\r')"
 
 context_id_for() {
     local git_user="$1"

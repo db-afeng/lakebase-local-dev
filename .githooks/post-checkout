@@ -1,5 +1,21 @@
 #!/usr/bin/env bash
 
+# Background worker started below; Git never passes this argument.
+if [[ "${1:-}" == "--run-provisioning" ]]; then
+    branch_manager="$2"
+    log_file="$3"
+    checkout_id="$4"
+
+    if "$branch_manager" --expected-checkout-id "$checkout_id" >>"$log_file" 2>&1; then
+        printf 'post-checkout: %s succeeded\n' "$checkout_id" >>"$log_file"
+    else
+        status=$?
+        printf 'post-checkout: %s failed\n' "$checkout_id" >>"$log_file"
+        printf 'post-checkout: exit status %s\n' "$status" >>"$log_file"
+    fi
+    exit 0
+fi
+
 # An existing dispatcher may call this hook while being forwarded.
 [[ "${DATACART_SKIP_POST_CHECKOUT:-0}" != "1" ]] || exit 0
 
@@ -12,22 +28,28 @@ BRANCH_MANAGER="$REPO_ROOT/scripts/lakebase-branch.sh"
 
 LOG_FILE="$REPO_ROOT/lakebase-branch-post-commit.log"
 CHECKOUT_ID="$(git symbolic-ref -q HEAD || printf 'detached')@$(git rev-parse HEAD)"
+WORKER=("${BASH_SOURCE[0]}" --run-provisioning "$BRANCH_MANAGER" "$LOG_FILE" "$CHECKOUT_ID")
 
 printf 'post-checkout: %s running\n' "$CHECKOUT_ID" >"$LOG_FILE"
-nohup bash -c '
-    branch_manager="$1"
-    log_file="$2"
-    checkout_id="$3"
-
-    if "$branch_manager" --expected-checkout-id "$checkout_id" >>"$log_file" 2>&1; then
-        printf "post-checkout: %s succeeded\n" "$checkout_id" >>"$log_file"
-    else
-        status=$?
-        printf "post-checkout: %s failed\n" "$checkout_id" >>"$log_file"
-        printf "post-checkout: exit status %s\n" "$status" >>"$log_file"
-    fi
-' post-checkout-runner "$BRANCH_MANAGER" "$LOG_FILE" "$CHECKOUT_ID" \
-    </dev/null >/dev/null 2>&1 &
+if [[ "${OSTYPE:-}" == msys* || "${OSTYPE:-}" == cygwin* ]]; then
+    # In Git Bash's mintty terminal, native git.exe runs in a pseudo console that is
+    # closed when git exits, terminating every process still attached to it,
+    # including nohup jobs. Start the worker in its own hidden console instead (as
+    # scripts/dev.py does for services). If that fails, record the failure so
+    # `make dev-lakebase` provisions directly rather than waiting for a worker.
+    # -I keeps files in the checkout from shadowing the standard library.
+    DATACART_PYTHON_MIN=3.9 bash "$REPO_ROOT/scripts/python.sh" -I -c '
+import subprocess, sys
+startup = subprocess.STARTUPINFO()
+startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+startup.wShowWindow = subprocess.SW_HIDE
+subprocess.Popen(sys.argv[1:], creationflags=subprocess.CREATE_NEW_CONSOLE, startupinfo=startup,
+                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+' "$(cygpath -w "$BASH")" "${WORKER[@]}" </dev/null >/dev/null 2>>"$LOG_FILE" ||
+        printf 'post-checkout: %s failed\n' "$CHECKOUT_ID" >>"$LOG_FILE"
+else
+    nohup bash "${WORKER[@]}" </dev/null >/dev/null 2>>"$LOG_FILE" &
+fi
 
 # Post-checkout automation must never turn a successful checkout into a failure.
 exit 0
