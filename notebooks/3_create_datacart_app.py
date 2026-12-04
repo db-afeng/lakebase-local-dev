@@ -599,7 +599,7 @@ print("Database:", target["database"])
 # MAGIC
 # MAGIC The app authenticates as its service principal; local development authenticates
 # MAGIC as your own authorized PostgreSQL OAuth identity. In your **local repository**,
-# MAGIC set the following in `lakebase.config`:
+# MAGIC copy `lakebase.config.example` to `lakebase.config` (Git-ignored), then set:
 # MAGIC
 # MAGIC ```bash
 # MAGIC LAKEBASE_PROJECT_NAME="your-project-id"
