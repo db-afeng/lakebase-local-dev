@@ -1,0 +1,24 @@
+# Lakebase development settings for an externally managed project.
+#
+# Copy this file to lakebase.config (Git-ignored) and fill in the first three
+# values. Every line keeps the VAR="${VAR:-default}" form, so an exported
+# environment variable always overrides the file.
+
+# 1. Lakebase project ID: the part after projects/ (for example datacart-your-name).
+LAKEBASE_PROJECT_NAME="${LAKEBASE_PROJECT_NAME:-}"
+
+# 2. Databricks CLI profile to use. No profile is selected by default.
+LAKEBASE_PROFILE="${LAKEBASE_PROFILE:-}"
+
+# 3. PostgreSQL OAuth role: your workspace user name (for example you@example.com).
+LAKEBASE_PG_ROLE="${LAKEBASE_PG_ROLE:-}"
+
+# The defaults below normally need no changes.
+LAKEBASE_PARENT_BRANCH="${LAKEBASE_PARENT_BRANCH:-production}"
+LAKEBASE_DATABASE="${LAKEBASE_DATABASE:-databricks_postgres}"
+LAKEBASE_BRANCH_TTL="${LAKEBASE_BRANCH_TTL:-21600s}"
+# Used only if provisioning needs to create a read-write endpoint; existing ones are discovered.
+LAKEBASE_ENDPOINT_ID="${LAKEBASE_ENDPOINT_ID:-dev}"
+
+# Assume the shared schema-owner role created by the workshop notebooks.
+LAKEBASE_PG_OPTIONS="${LAKEBASE_PG_OPTIONS:--c role=datacart_storefront_owner}"

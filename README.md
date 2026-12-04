@@ -82,11 +82,18 @@ Prerequisites:
 - An existing Lakebase project, specified by `LAKEBASE_PROJECT_NAME`
 - An authorized PostgreSQL OAuth role; use your workspace username after notebook setup
 
-Set `LAKEBASE_PROJECT_NAME` in your environment or `lakebase.config`.
-Connections use the `lakebase-app-schema-owner` group role by default. For the
-notebook setup, use your workspace username as `LAKEBASE_PG_ROLE` and set
-`LAKEBASE_PG_OPTIONS="-c role=datacart_storefront_owner"`; see the notebook README.
-Choose your Databricks profile explicitly.
+Copy the tracked example to create your local, Git-ignored settings file:
+
+```bash
+cp lakebase.config.example lakebase.config
+```
+
+Set `LAKEBASE_PROJECT_NAME`, your chosen `LAKEBASE_PROFILE`, and
+`LAKEBASE_PG_ROLE` in your environment or `lakebase.config`; no profile is
+selected by default. Environment variables override the file. For the notebook
+setup, use your workspace username as `LAKEBASE_PG_ROLE`; the example's default
+`LAKEBASE_PG_OPTIONS="-c role=datacart_storefront_owner"` assumes the notebook's
+shared owner role. See the notebook README.
 
 Start Lakebase development:
 
@@ -117,9 +124,9 @@ Lakebase database; development branches inherit their parent branch's data.
 ### Optional post-checkout provisioning
 
 To enable checkout-triggered provisioning, first set your chosen
-`LAKEBASE_PROFILE` and `LAKEBASE_PROJECT_NAME` in `lakebase.config`
-(or export them in your Git environment),
-then register this clone:
+`LAKEBASE_PROFILE` and `LAKEBASE_PROJECT_NAME` in `lakebase.config` (copied
+from `lakebase.config.example`) or export them in your Git environment, then
+register this clone:
 
 ```bash
 make hooks-install

@@ -240,7 +240,9 @@ fi
 assert_expected_checkout
 
 [[ -f "$CONFIG_FILE" ]] || {
-    echo "Missing $CONFIG_FILE" >&2
+    echo "Missing $CONFIG_FILE." >&2
+    echo "Create it from the tracked example, then set your project, profile, and role:" >&2
+    echo "  cp lakebase.config.example lakebase.config" >&2
     exit 1
 }
 # shellcheck disable=SC1090
