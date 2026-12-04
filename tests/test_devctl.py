@@ -1,6 +1,8 @@
 """Runtime dispatch through scripts/devctl.sh and the Makefile, using stub tools."""
 
 import os
+from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import unittest
@@ -159,6 +161,18 @@ exit 0
         self.assertEqual(docker["args"][-2:], ["up", "--build"])
         self.assertEqual(docker["env"]["MSYS_NO_PATHCONV"], "1")
         self.assertEqual(docker["env"]["WATCHFILES_FORCE_POLLING"], "true")
+
+    def test_context_id_ignores_inherited_msys_path_conversion(self):
+        # On Git Bash, native git cannot resolve /c/... paths with conversion disabled.
+        # A stand-in git fails the same way whenever it inherits the setting.
+        real_git = Path(shutil.which("git")).as_posix()
+        self.checkout.stub("git", '[[ -z "${MSYS_NO_PATHCONV:-}" ]] || '
+                                  '{ echo "fatal: cannot change to /c/..." >&2; exit 128; }\n'
+                                  f'exec {shlex.quote(real_git)} "$@"\n')
+        result = self.checkout.bash("scripts/dev-context-id.sh",
+                                    env={"MSYS_NO_PATHCONV": "1", "MSYS2_ARG_CONV_EXCL": "*"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), context_id(self.checkout.user, self.checkout.branch))
 
     def test_invalid_runtime_is_rejected(self):
         self.configure("podman")

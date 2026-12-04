@@ -249,7 +249,10 @@ separately. The installer never edits global configuration or existing scripts.
 Installation is idempotent and does not provision Lakebase immediately.
 
 Branch checkouts provision Lakebase asynchronously; file checkouts are ignored.
-Each checkout writes progress to `lakebase-branch-post-commit.log`. The hook
+On Windows, Git Bash's mintty terminal ends background jobs when `git` exits, so
+the hook starts its worker in a hidden console through Python (3.9+); if that
+launch fails, the log records `failed` and `make dev-lakebase` provisions
+directly. Each checkout writes progress to `lakebase-branch-post-commit.log`. The hook
 prepares `.env.lakebase` but does not restart running services. `make dev-lakebase`
 waits for provisioning or retries synchronously when necessary.
 

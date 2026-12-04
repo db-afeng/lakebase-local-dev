@@ -2,9 +2,14 @@
 
 set -euo pipefail
 
+# Some Git Bash users export MSYS_NO_PATHCONV globally (a common Docker tip). Native
+# git.exe then cannot resolve /c/... arguments, so path conversion stays enabled
+# here and is disabled only for the jq and Databricks CLI calls below.
+unset MSYS_NO_PATHCONV MSYS2_ARG_CONV_EXCL
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-REPO_ROOT="$(git -C "$APP_ROOT" rev-parse --show-toplevel)"
+REPO_ROOT="$(cd "$APP_ROOT" && git rev-parse --show-toplevel | tr -d '\r')"
 CONFIG_FILE="$APP_ROOT/lakebase.config"
 ENV_FILE="$APP_ROOT/.env.lakebase"
 HOOK_LOG_FILE="$APP_ROOT/lakebase-branch-post-commit.log"
@@ -263,10 +268,11 @@ done
 IS_MSYS=false
 if [[ "${OSTYPE:-}" == msys* || "${OSTYPE:-}" == cygwin* ]]; then
     IS_MSYS=true
-    # Git Bash must pass CLI JSON arguments and slash-prefixed resource IDs unchanged.
-    export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
+    # Git Bash must pass CLI JSON arguments and slash-prefixed resource IDs unchanged,
+    # so path conversion is disabled for jq and the Databricks CLI only. Exporting it
+    # would also reach native tools such as git, which then cannot resolve /c/... paths.
     # Native Windows jq and Databricks CLI emit CRLF; normalize before Bash uses IDs and tokens.
-    jq() { command jq "$@" | tr -d '\r'; }
+    jq() { MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' command jq "$@" | tr -d '\r'; }
 fi
 
 if ! databricks postgres --help >/dev/null 2>&1; then
@@ -281,7 +287,7 @@ fi
 
 databricks_cli() {
     if [[ "$IS_MSYS" == "true" ]]; then
-        databricks "$@" --profile "$LAKEBASE_PROFILE" | tr -d '\r'
+        MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' databricks "$@" --profile "$LAKEBASE_PROFILE" | tr -d '\r'
     else
         databricks "$@" --profile "$LAKEBASE_PROFILE"
     fi
