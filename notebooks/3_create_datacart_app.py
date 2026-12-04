@@ -578,9 +578,9 @@ print("Database:", target["database"])
 # MAGIC
 # MAGIC Carts are held in backend memory and shared through the demo customer. A backend
 # MAGIC restart or redeployment clears them. This workshop does not implement a
-# MAGIC multi-user customer account system. Reviews, loyalty, promotions, and supplier
-# MAGIC summaries remain optional; an empty supplier page is expected without its
-# MAGIC external summary table.
+# MAGIC multi-user customer account system. Loyalty, promotions, and supplier summaries
+# MAGIC remain optional; an empty supplier page is expected without its external summary
+# MAGIC table. Reviews and product descriptions come from the core migrations.
 # MAGIC
 # MAGIC ## If a step fails
 # MAGIC
