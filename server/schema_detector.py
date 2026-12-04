@@ -53,9 +53,18 @@ def column_exists(table: str, column: str) -> bool:
     return table in schema and column in schema[table]
 
 
+# Columns the storefront reads from reviews. A pre-existing table missing any of
+# them is treated as unavailable so reads and inserts cannot fail on a mismatch.
+REVIEW_COLUMNS = ("product_id", "customer_id", "rating", "title", "comment", "review_date")
+
+
+def reviews_available() -> bool:
+    return table_exists("reviews") and all(column_exists("reviews", c) for c in REVIEW_COLUMNS)
+
+
 def get_features() -> dict:
     return {
-        "reviews_active": table_exists("reviews"),
+        "reviews_active": reviews_available(),
         "loyalty_active": table_exists("loyalty_members") and column_exists("customers", "loyalty_points"),
         "exchange_rates_active": table_exists("exchange_rates"),
         "order_priority_active": column_exists("orders", "priority") if table_exists("orders") else False,
@@ -64,6 +73,8 @@ def get_features() -> dict:
         "order_items_available": table_exists("order_items"),
         "promotions_active": get_promotions_table() is not None,
         "demand_active": get_demand_table() is not None,
+        "insights_active": table_exists("orders") and table_exists("order_items"),
+        "review_posting_active": reviews_available(),
     }
 
 

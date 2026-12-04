@@ -187,8 +187,9 @@ make check
   table. This app does not create or update demand summaries; the view is empty
   without that table and can show stale data if its external source stops updating.
   It has no separate supplier authorization.
-- Reviews, loyalty, promotions, and other optional features require additional
-  tables or columns beyond the initial migration.
+- Reviews and product descriptions are built in (migration `0002`). Loyalty,
+  promotions, and other optional features require additional tables or columns
+  beyond the core migrations.
 - Lakebase requires an existing project, selected CLI profile, and the configured
   group role. Credentials expire after about an hour; use `make refresh-lakebase`.
 - Deployment configuration is a template: supply `project_id` explicitly (for

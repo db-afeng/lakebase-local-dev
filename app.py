@@ -2,7 +2,7 @@ import logging
 import os
 import traceback
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 from server.runtime import get_runtime_info
@@ -29,12 +29,13 @@ async def lifespan(app):
 
 app = FastAPI(title="DataCart Storefront", lifespan=lifespan)
 
-from server.routes import shop, cart, orders, account, supplier  # noqa: E402
+from server.routes import shop, cart, orders, account, supplier, insights  # noqa: E402
 
 app.include_router(shop.router, prefix="/api")
 app.include_router(cart.router, prefix="/api")
 app.include_router(orders.router, prefix="/api")
 app.include_router(account.router, prefix="/api")
+app.include_router(insights.router, prefix="/api")
 # Supplier view defines its own full paths (/supplier, /api/supplier/*), so it
 # is included without a prefix — and before the SPA catch-all mount below.
 app.include_router(supplier.router)
@@ -57,47 +58,25 @@ def features():
     return get_features()
 
 
-@app.get("/api/dbtest")
-def dbtest():
-    """Debug endpoint to test DB connectivity."""
-    from server.db import pool, DB_SCHEMA
-
-    info = {
-        "PGHOST": os.environ.get("PGHOST", "NOT SET"),
-        "PGUSER": os.environ.get("PGUSER", "NOT SET"),
-        "LAKEBASE_PG_ROLE": os.environ.get("LAKEBASE_PG_ROLE", "NOT SET"),
-        "PGDATABASE": os.environ.get("PGDATABASE", "NOT SET"),
-        "ENDPOINT_NAME": os.environ.get("ENDPOINT_NAME", "NOT SET"),
-        "IS_APP": bool(os.environ.get("DATABRICKS_APP_NAME")),
-        "AUTH_MODE": "password" if "PGPASSWORD" in os.environ else "lakebase_oauth",
-    }
-
-    try:
-        with pool.connection() as conn:
-            with conn.cursor() as cur:
-                cur.execute("SELECT 1")
-                info["db_connected"] = True
-                try:
-                    cur.execute(f"SELECT count(*) FROM {DB_SCHEMA}.products")
-                    info["product_count"] = cur.fetchone()[0]
-                except Exception as e:
-                    info["schema_error"] = str(e)
-    except Exception as e:
-        info["db_connected"] = False
-        info["db_error"] = str(e)
-        info["db_error_type"] = type(e).__name__
-    return info
-
-
-# Serve React frontend
-frontend_dir = os.path.join(os.path.dirname(__file__), "frontend", "dist")
+# Serve the built React SPA (frontend/dist) when it exists: hashed assets under /assets,
+# files at the top level of dist (favicons, manifest) by path, and index.html for every
+# other non-API path so client-side routes such as /shop or /product/3 load on refresh.
+frontend_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "frontend", "dist")
 if os.path.exists(frontend_dir):
     app.mount(
         "/assets",
         StaticFiles(directory=os.path.join(frontend_dir, "assets")),
         name="assets",
     )
+    dist_root = os.path.realpath(frontend_dir)
 
-    @app.get("/{full_path:path}")
+    @app.get("/{full_path:path}", include_in_schema=False)
     async def serve_spa(full_path: str):
-        return FileResponse(os.path.join(frontend_dir, "index.html"))
+        if full_path == "api" or full_path.startswith("api/"):
+            raise HTTPException(status_code=404, detail="Not found")
+
+        # Only serve regular files that resolve inside dist; anything else falls back to the SPA shell.
+        candidate = os.path.realpath(os.path.join(dist_root, full_path))
+        if candidate.startswith(dist_root + os.sep) and os.path.isfile(candidate):
+            return FileResponse(candidate)
+        return FileResponse(os.path.join(dist_root, "index.html"))

@@ -255,7 +255,7 @@ print(f"Ownership role ready: {OWNER_ROLE}")
 # MAGIC shared owner role. Credentials are passed only to the migration subprocess;
 # MAGIC they are not written into app source or printed as connection strings.
 # MAGIC
-# MAGIC **Expected output on the first run:** migration `0001` is applied. On a rerun,
+# MAGIC **Expected output on the first run:** migrations `0001` and `0002` are applied (the second adds product descriptions and the reviews table). On a rerun,
 # MAGIC Alembic checks the current revision and applies only outstanding migrations.
 # MAGIC This cell creates the structure; the next step supplies the data.
 
@@ -298,10 +298,11 @@ print("Alembic migrations applied.")
 # MAGIC | Table | Initial rows | What they enable |
 # MAGIC | --- | ---: | --- |
 # MAGIC | `customers` | 5 | Demo customer Alice Smith and sample buyers |
-# MAGIC | `products` | 12 | A catalog across several categories |
-# MAGIC | `inventory` | 12 | Stock availability and checkout checks |
+# MAGIC | `products` | 12 | A catalog across several categories, each with a short description |
+# MAGIC | `inventory` | 12 | Stock availability, reorder levels, and checkout checks |
 # MAGIC | `orders` | 6 | Existing order history and best sellers |
 # MAGIC | `order_items` | 6 | Line-item detail for the sample orders |
+# MAGIC | `reviews` | 15 | Shopper ratings that drive top-rated lists and product pages |
 # MAGIC
 # MAGIC **Customer ID 1 is Alice Smith**, the customer used by the current demo app.
 # MAGIC The seed cell also advances all five table sequences so later app inserts receive
@@ -421,9 +422,54 @@ with conn:
                 "INSERT INTO ecommerce.order_items(id,order_id,product_id,quantity,unit_price,line_total) VALUES(%s,%s,%s,%s,%s,%s) ON CONFLICT(id) DO NOTHING",
                 (oid, oid, pid, qty, price, total),
             )
+        # Short descriptions for the catalog. Only fill empty values so edits made later survive reruns.
+        cur.executemany(
+            "UPDATE ecommerce.products SET description=%s WHERE id=%s AND description IS NULL",
+            [
+                (
+                    "Over-ear wireless headphones with 30-hour battery life.",
+                    1,
+                ),
+                ("Pocket-sized Bluetooth speaker with room-filling sound.", 2),
+                ("Compact 30 W USB-C wall charger for phones and laptops.", 3),
+                ("Soft 100% cotton crew-neck tee in everyday colours.", 4),
+                ("Lightweight zip hoodie with a brushed fleece lining.", 5),
+                ("Cushioned road running shoes with a breathable mesh upper.", 6),
+                ("Ten-cup drip coffee maker with a programmable timer.", 7),
+                ("Adjustable LED desk lamp with three brightness levels.", 8),
+                ("Double-walled 750 ml bottle that keeps drinks cold for a day.", 9),
+                ("Non-slip 6 mm yoga mat for home practice.", 10),
+                ("35-litre hiking backpack with a rain cover.", 11),
+                ("Set of three ruled notebooks with recycled paper.", 12),
+            ],
+        )
+        # Fixture reviews from the five sample customers. Fixed IDs keep reruns idempotent.
+        cur.executemany(
+            """
+            INSERT INTO ecommerce.reviews(id,product_id,customer_id,rating,title,comment,review_date)
+            VALUES(%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(id) DO NOTHING
+            """,
+            [
+                (1, 1, 1, 5, "Great sound", "Crisp highs and the battery lasts all week.", "2026-01-20 09:00:00+00"),
+                (2, 1, 2, 4, "Comfortable", "Light enough for long flights, a little tight on the head.", "2026-01-21 10:00:00+00"),
+                (3, 2, 4, 5, "Loud for its size", "Fills a small room easily.", "2026-01-22 11:00:00+00"),
+                (4, 3, 3, 3, "Does the job", "Charges fine, but the cable is short.", "2026-01-23 12:00:00+00"),
+                (5, 4, 2, 4, "Soft and warm", "Good weight, and the fabric holds up after washing.", "2026-01-24 09:30:00+00"),
+                (6, 4, 5, 5, "Best basic tee", "Fits true to size and does not pill.", "2026-01-25 14:00:00+00"),
+                (7, 5, 1, 4, "Good hoodie", "Warm without being bulky.", "2026-01-26 15:00:00+00"),
+                (8, 6, 3, 3, "Runs small", "Comfortable, but order half a size up.", "2026-01-27 08:00:00+00"),
+                (9, 7, 4, 5, "Makes great coffee", "Strong brew and the timer is handy.", "2026-01-28 07:30:00+00"),
+                (10, 8, 2, 4, "Bright and steady", "Even light with no flicker.", "2026-01-29 19:00:00+00"),
+                (11, 9, 5, 5, "Keeps water cold", "Still cold after a full day in the sun.", "2026-01-30 17:00:00+00"),
+                (12, 10, 1, 4, "Grippy", "Stays put during floor work.", "2026-02-01 10:00:00+00"),
+                (13, 11, 3, 5, "Roomy pack", "Plenty of space for a two-day hike.", "2026-02-02 11:30:00+00"),
+                (14, 12, 4, 4, "Nice paper", "Smooth pages and a sturdy cover.", "2026-02-03 13:00:00+00"),
+                (15, 2, 1, 3, "OK for the price", "Fine for the desk, not for outdoor use.", "2026-02-04 16:00:00+00"),
+            ],
+        )
         # Explicit fixture IDs do not advance PostgreSQL sequences automatically.
         # Move each sequence forward without rewinding IDs already used by app writes.
-        for table in ("customers", "products", "inventory", "orders", "order_items"):
+        for table in ("customers", "products", "inventory", "orders", "order_items", "reviews"):
             sequence = cur.execute(
                 "SELECT pg_get_serial_sequence(%s,'id')", (f"ecommerce.{table}",)
             ).fetchone()[0]
@@ -445,7 +491,7 @@ with conn:
         ).fetchone()[0]
         # Explicit fixture IDs do not advance PostgreSQL sequences automatically.
         # Move each sequence forward without rewinding IDs already used by app writes.
-        for table in ("customers", "products", "inventory", "orders", "order_items")
+        for table in ("customers", "products", "inventory", "orders", "order_items", "reviews")
     }
 print(json.dumps(counts, indent=2))
 
@@ -456,7 +502,7 @@ print(json.dumps(counts, indent=2))
 # MAGIC
 # MAGIC Run the next cell. Confirm both of these results:
 # MAGIC
-# MAGIC 1. **Alembic revision:** `0001` for this version of the repository.
+# MAGIC 1. **Alembic revision:** `0002` for this version of the repository.
 # MAGIC 2. **Demo customer:** `(1, 'Alice Smith', 'alice@example.com')`.
 # MAGIC
 # MAGIC Together with the row counts from the previous step, these checks confirm that
@@ -521,6 +567,7 @@ with conn:
 # MAGIC PostgreSQL database name**. The next notebook grants the app its database access,
 # MAGIC builds the frontend, and deploys the storefront.
 # MAGIC
-# MAGIC This notebook populates the **core store**. Reviews, loyalty, promotions, and
-# MAGIC supplier-demand summaries need additional tables and are outside this setup.
+# MAGIC This notebook populates the **core store**, including product descriptions and
+# MAGIC reviews. Loyalty, promotions, and supplier-demand summaries need additional tables
+# MAGIC and are outside this setup.
 # MAGIC An empty optional feature does not mean the core seed failed.

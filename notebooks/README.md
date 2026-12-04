@@ -24,7 +24,7 @@ fetched with an integrity check if missing.
    `production` branch, read-write endpoint, and `databricks_postgres` database. New
    projects display as `DataCart Storefront your-cleaned-username`.
 3. **`2_prepare_schema_and_seed`** accepts your project ID, applies Alembic, and
-   seeds 5 customers, 12 products, 12 inventory rows, 6 orders, and 6 order items.
+   seeds 5 customers, 12 products with short descriptions, 12 inventory rows, 6 orders, 6 order items, and 15 reviews.
 4. **`3_create_datacart_app`** accepts the same project ID, builds the React app,
    creates a Databricks App, waits up to five minutes for its service principal,
    binds its database, grants access, and deploys it.
@@ -128,8 +128,8 @@ cells; the 23 local notebook tests pass.
 
 Ran the workshop end to end on Databricks with the fresh project
 `datacart-alex-feng-2`: [successful run](https://adb-7405612095630146.6.azuredatabricks.net/?o=7405612095630146#job/989211342127964/run/804091883714681).
-The app reports running, `/api/health` returns HTTP 200, and `/api/dbtest` confirms
-an active database connection and 12 seeded products. The project and app remain
+The app reports running, `/api/health` returns HTTP 200, and a product page (for
+example `/product/1`) loads with its description and seeded reviews. The project and app remain
 available for the workshop; the earlier soft-deleted project was left untouched.
 
 After refining setup to constrain protobuf using the runtime's grpcio-status
