@@ -8,3 +8,10 @@ __pycache__/
 *.py[cod]
 frontend/node_modules/
 npm-debug.log*
+.dev/
+scripts/dev/node_modules/
+lakebase.config
+lakebase.config.tmp.*
+lakebase-branch-post-commit.log
+.isaac/
+.claude/

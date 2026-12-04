@@ -24,6 +24,8 @@ def get_runtime_info(environ: Mapping[str, str] = os.environ) -> dict:
             "branch": endpoint_parts[3],
         }
     else:
-        database = {"location": "local-docker", "project": None, "branch": None}
+        # Native development runs in-memory PGlite; Docker runs a PostgreSQL container.
+        location = "local-pglite" if environ.get("DB_MODE") == "pglite" else "local-docker"
+        database = {"location": location, "project": None, "branch": None}
 
     return {"backend": backend, "database": database}
