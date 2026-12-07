@@ -578,9 +578,9 @@ print("Database:", target["database"])
 # MAGIC
 # MAGIC Carts are held in backend memory and shared through the demo customer. A backend
 # MAGIC restart or redeployment clears them. This workshop does not implement a
-# MAGIC multi-user customer account system. Reviews, loyalty, promotions, and supplier
-# MAGIC summaries remain optional; an empty supplier page is expected without its
-# MAGIC external summary table.
+# MAGIC multi-user customer account system. Loyalty, promotions, and supplier summaries
+# MAGIC remain optional; an empty supplier page is expected without its external summary
+# MAGIC table. Reviews and product descriptions come from the core migrations.
 # MAGIC
 # MAGIC ## If a step fails
 # MAGIC
@@ -599,7 +599,8 @@ print("Database:", target["database"])
 # MAGIC
 # MAGIC The app authenticates as its service principal; local development authenticates
 # MAGIC as your own authorized PostgreSQL OAuth identity. In your **local repository**,
-# MAGIC copy `lakebase.config.example` to `lakebase.config` (Git-ignored), then set:
+# MAGIC run `make init` (or `bash scripts/init.sh`), choose the Docker or native runtime,
+# MAGIC and enter these Lakebase settings; it writes them to the Git-ignored `lakebase.config`:
 # MAGIC
 # MAGIC ```bash
 # MAGIC LAKEBASE_PROJECT_NAME="your-project-id"
@@ -611,11 +612,11 @@ print("Database:", target["database"])
 # MAGIC Your local CLI profile supplies the workspace host and authentication. If needed,
 # MAGIC configure it locally with `databricks auth login --host <workspace-url> --profile <profile>`.
 # MAGIC Then run `make dev-lakebase`. It creates a development branch from the configured
-# MAGIC parent, inherits the seeded data, and generates `.env.lakebase` for Docker.
+# MAGIC parent, inherits the seeded data, and generates `.env.lakebase` for local development.
 # MAGIC The session-role option keeps local migration ownership consistent with the app.
 # MAGIC
 # MAGIC `make hooks-install` is optional: it automates development-branch provisioning
-# MAGIC on Git checkouts while preserving existing hooks. It does not start containers.
+# MAGIC on Git checkouts while preserving existing hooks. It does not start local services.
 # MAGIC
 # MAGIC ## Finish · Review and clean up your workshop resources
 # MAGIC

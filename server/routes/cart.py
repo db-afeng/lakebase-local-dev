@@ -34,7 +34,8 @@ def get_cart():
             cur.execute(
                 f"""
                 SELECT p.id, p.name, p.price, p.category,
-                       COALESCE(i.quantity, 0) AS stock
+                       COALESCE(i.quantity, 0) AS stock,
+                       i.reorder_level
                 FROM {DB_SCHEMA}.products p
                 LEFT JOIN {DB_SCHEMA}.inventory i ON i.product_id = p.id
                 WHERE p.id IN ({placeholders})
