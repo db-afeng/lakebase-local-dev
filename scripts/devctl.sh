@@ -83,6 +83,113 @@ docker_setup() {
     LAKEBASE_COMPOSE=("${COMPOSE[@]}" -f compose.yaml -f compose.lakebase.yaml --env-file .env.lakebase)
 }
 
+# Image builds read only PIP_INDEX_URL and NPM_REGISTRY; compose.yaml falls back to
+# the public registries. Fill them from the developer's own uv, pip, and npm settings
+# so a machine that reaches only a private mirror builds without extra exports.
+# An exported value always wins.
+PUBLIC_PIP_INDEX_URL=https://pypi.org/simple
+PUBLIC_NPM_REGISTRY=https://registry.npmjs.org/
+
+use_registry() { # <variable> <url> <source>
+    local name="$1" url="$2" source="$3"
+    [[ -n "$url" && "${url%/}" != "${PUBLIC_PIP_INDEX_URL%/}" && "${url%/}" != "${PUBLIC_NPM_REGISTRY%/}" ]] ||
+        return 0
+    # Build args are recorded in the image history, so never pass embedded credentials.
+    if [[ "$url" =~ ^[A-Za-z][A-Za-z0-9+.-]*://[^/]*@ ]]; then
+        printf 'Warning: not passing the %s registry from %s to Docker because its URL contains credentials;\n' \
+            "$name" "$source" >&2
+        printf '         export %s with a URL that needs no credentials to use a private mirror.\n' "$name" >&2
+        return 0
+    fi
+    export "$name=$url"
+    printf 'Using %s=%s (from %s)\n' "$name" "$url" "$source" >&2
+}
+
+pip_config_index_url() {
+    local pip_command
+    for pip_command in pip3 pip; do
+        command -v "$pip_command" >/dev/null 2>&1 || continue
+        # install.index-url overrides global.index-url for pip install.
+        "$pip_command" config list 2>/dev/null |
+            sed -En "s/^(install|global)\.index-url='(.*)'\$/\1 \2/p" |
+            sort -r | head -n 1 | cut -d ' ' -f 2-
+        return 0
+    done
+}
+
+# The default index in a uv.toml: an [[index]] table with default = true, then the
+# top-level default-index or legacy index-url. Inline-table forms are not read.
+uv_toml_index_url() { # <file>
+    awk '
+        function value(line) {
+            if (match(line, /"[^"]*"/) || match(line, /\047[^\047]*\047/))
+                return substr(line, RSTART + 1, RLENGTH - 2)
+            return ""
+        }
+        function finish_index() {
+            if (in_index && is_default && url != "" && chosen == "") chosen = url
+            url = ""; is_default = 0
+        }
+        BEGIN { top = 1 }
+        /^[ \t]*\[/ { finish_index(); top = 0; in_index = ($0 ~ /^[ \t]*\[\[index\]\]/); next }
+        top && /^[ \t]*default-index[ \t]*=/ { default_index = value($0) }
+        top && /^[ \t]*index-url[ \t]*=/ { legacy = value($0) }
+        in_index && /^[ \t]*url[ \t]*=/ { url = value($0) }
+        in_index && /^[ \t]*default[ \t]*=[ \t]*true/ { is_default = 1 }
+        END {
+            finish_index()
+            if (chosen == "") chosen = default_index
+            if (chosen == "") chosen = legacy
+            if (chosen != "") print chosen
+        }
+    ' "$1" 2>/dev/null
+}
+
+# Prints "<url>|<file>" for the first uv config that sets a default index, in uv's
+# own order: UV_CONFIG_FILE, the user config, then the system config.
+uv_config_index_url() {
+    [[ -z "${UV_NO_CONFIG:-}" ]] || return 0
+    local file url files=()
+    if [[ -n "${UV_CONFIG_FILE:-}" ]]; then
+        files=("$UV_CONFIG_FILE")
+    else
+        [[ -n "${APPDATA:-}" ]] && files+=("$APPDATA/uv/uv.toml")
+        files+=("${XDG_CONFIG_HOME:-$HOME/.config}/uv/uv.toml" /etc/uv/uv.toml)
+    fi
+    for file in "${files[@]}"; do
+        [[ -f "$file" ]] || continue
+        url="$(uv_toml_index_url "$file")"
+        if [[ -n "$url" ]]; then
+            printf '%s|%s\n' "$url" "$file"
+            return 0
+        fi
+    done
+}
+
+detect_registries() {
+    local uv_index
+    if [[ -n "${PIP_INDEX_URL:-}" ]]; then
+        printf 'Using PIP_INDEX_URL=%s (from environment)\n' "$PIP_INDEX_URL" >&2
+    elif [[ -n "${UV_DEFAULT_INDEX:-}" ]]; then
+        use_registry PIP_INDEX_URL "$UV_DEFAULT_INDEX" UV_DEFAULT_INDEX
+    elif [[ -n "${UV_INDEX_URL:-}" ]]; then
+        use_registry PIP_INDEX_URL "$UV_INDEX_URL" UV_INDEX_URL
+    else
+        uv_index="$(uv_config_index_url)"
+        if [[ -n "$uv_index" ]]; then
+            use_registry PIP_INDEX_URL "${uv_index%%|*}" "${uv_index#*|}"
+        else
+            use_registry PIP_INDEX_URL "$(pip_config_index_url)" "pip config"
+        fi
+    fi
+    if [[ -n "${NPM_REGISTRY:-}" ]]; then
+        printf 'Using NPM_REGISTRY=%s (from environment)\n' "$NPM_REGISTRY" >&2
+    elif command -v npm >/dev/null 2>&1; then
+        use_registry NPM_REGISTRY "$( (cd frontend 2>/dev/null || true; npm config get registry) 2>/dev/null || true)" \
+            "npm config"
+    fi
+}
+
 provision_lakebase() {
     local status=0
     bash "$SCRIPT_DIR/lakebase-branch.sh" --wait-for-hook || status=$?
@@ -107,14 +214,24 @@ docker_check() {
         jq -e '.services.backend.environment.WATCHFILES_FORCE_POLLING == null' >/dev/null
     WATCHFILES_FORCE_POLLING=true "${COMPOSE[@]}" config --format json |
         jq -e '.services.backend.environment.WATCHFILES_FORCE_POLLING == "true"' >/dev/null
+    # Image builds default to the public registries; exported values replace them.
+    env -u PIP_INDEX_URL -u NPM_REGISTRY "${COMPOSE[@]}" config --format json |
+        jq -e --arg pip "$PUBLIC_PIP_INDEX_URL" --arg npm "$PUBLIC_NPM_REGISTRY" \
+            '.services.backend.build.args.PIP_INDEX_URL == $pip and .services.frontend.build.args.NPM_REGISTRY == $npm' >/dev/null
+    PIP_INDEX_URL=https://pypi.example/simple NPM_REGISTRY=https://npm.example/ "${COMPOSE[@]}" config --format json |
+        jq -e '.services.backend.build.args.PIP_INDEX_URL == "https://pypi.example/simple" and .services.frontend.build.args.NPM_REGISTRY == "https://npm.example/"' >/dev/null
     echo "Docker Compose configuration checks passed."
 }
 
 run_docker() {
     docker_setup
     case "$command_name" in
-        dev-local) run_exec "${COMPOSE[@]}" up --build ;;
+        dev-local)
+            detect_registries
+            run_exec "${COMPOSE[@]}" up --build
+            ;;
         dev-lakebase)
+            detect_registries
             provision_lakebase
             run_exec "${LAKEBASE_COMPOSE[@]}" up --build
             ;;
@@ -130,6 +247,8 @@ run_docker() {
             ;;
         compose)
             [[ $# -gt 0 ]] || die "Usage: make compose ARGS='logs -f backend'"
+            # Commands such as build or up --build need the same registries.
+            detect_registries
             run "${COMPOSE[@]}" "$@"
             ;;
         dev-down) run "${COMPOSE[@]}" down ;;

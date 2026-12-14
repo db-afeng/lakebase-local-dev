@@ -22,6 +22,8 @@ RECORDER = r'''
     printf 'ENV COMPOSE_PROJECT_NAME=%s\n' "${COMPOSE_PROJECT_NAME:-}"
     printf 'ENV MSYS_NO_PATHCONV=%s\n' "${MSYS_NO_PATHCONV:-}"
     printf 'ENV WATCHFILES_FORCE_POLLING=%s\n' "${WATCHFILES_FORCE_POLLING:-}"
+    printf 'ENV PIP_INDEX_URL=%s\n' "${PIP_INDEX_URL:-}"
+    printf 'ENV NPM_REGISTRY=%s\n' "${NPM_REGISTRY:-}"
 } >>"$STUB_LOG"
 '''
 
@@ -41,6 +43,19 @@ exit 0
 exit 0
 ''')
         self.checkout.env["DATACART_PYTHON"] = python.as_posix()
+        # Keep the developer's real registry settings out of the tests.
+        for name in ("PIP_INDEX_URL", "NPM_REGISTRY", "UV_DEFAULT_INDEX", "UV_INDEX_URL", "UV_CONFIG_FILE",
+                     "UV_NO_CONFIG", "XDG_CONFIG_HOME", "APPDATA"):
+            self.checkout.env.pop(name, None)
+        for pip in ("pip3", "pip"):
+            self.checkout.stub(pip, r'''
+[[ "$*" == "config list" ]] && printf '%s' "${STUB_PIP_CONFIG:-}"
+exit 0
+''')
+        self.checkout.stub("npm", r'''
+[[ "$*" == "config get registry" ]] && printf '%s\n' "${STUB_NPM_REGISTRY:-https://registry.npmjs.org/}"
+exit 0
+''')
         self.checkout.write("scripts/lakebase-branch.sh", RECORDER.replace("$(basename \"$0\")", "lakebase") + r'''
 if [[ "${1:-}" == "--wait-for-hook" ]]; then exit "${STUB_WAIT_STATUS:-0}"; fi
 exit 0
@@ -87,6 +102,83 @@ exit 0
         self.assertEqual(call["env"]["COMPOSE_PROJECT_NAME"], project)
         self.assertEqual(call["env"]["WATCHFILES_FORCE_POLLING"], "")
         self.assertIn(f"docker compose -p {project} up --build", result.stdout)
+
+    def test_docker_build_uses_public_registries_without_private_settings(self):
+        self.configure("docker")
+        result = self.devctl("dev-local")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        [call] = self.calls()
+        self.assertEqual(call["env"]["PIP_INDEX_URL"], "")
+        self.assertEqual(call["env"]["NPM_REGISTRY"], "")
+        self.assertNotIn("Using ", result.stderr)
+
+    def test_docker_build_uses_private_pip_and_npm_settings(self):
+        self.configure("docker")
+        result = self.devctl("dev-local", env={
+            "STUB_PIP_CONFIG": "global.index-url='https://pypi.example/global'\n"
+                               "install.index-url='https://pypi.example/simple'\n",
+            "STUB_NPM_REGISTRY": "https://npm.example/",
+        })
+        self.assertEqual(result.returncode, 0, result.stderr)
+        [call] = self.calls()
+        self.assertEqual(call["env"]["PIP_INDEX_URL"], "https://pypi.example/simple")
+        self.assertEqual(call["env"]["NPM_REGISTRY"], "https://npm.example/")
+        self.assertIn("PIP_INDEX_URL=https://pypi.example/simple (from pip config)", result.stderr)
+        self.assertIn("NPM_REGISTRY=https://npm.example/ (from npm config)", result.stderr)
+
+    def test_docker_build_uses_uv_default_index_before_pip(self):
+        self.configure("docker")
+        uv_toml = self.checkout.base / ".config" / "uv" / "uv.toml"
+        uv_toml.parent.mkdir(parents=True)
+        uv_toml.write_text(
+            "index-url = 'https://legacy.example/simple'\n"
+            "[[index]]\nname = \"extra\"\nurl = \"https://extra.example/simple\"\n"
+            "[[index]]\nurl = \"https://uv.example/simple/\"\ndefault = true\n"
+        )
+        pip = {"STUB_PIP_CONFIG": "global.index-url='https://pypi.example/simple'\n"}
+        result = self.devctl("dev-local", env=pip)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        [call] = self.calls()
+        self.assertEqual(call["env"]["PIP_INDEX_URL"], "https://uv.example/simple/")
+        self.assertIn(f"(from {uv_toml.as_posix()})", result.stderr)
+
+        uv_toml.write_text("index-url = 'https://legacy.example/simple'\n[pip]\nindex-url = 'https://no.example'\n")
+        self.log.unlink()
+        self.devctl("dev-local", env=pip)
+        self.assertEqual(self.calls()[0]["env"]["PIP_INDEX_URL"], "https://legacy.example/simple")
+
+        self.log.unlink()
+        self.devctl("dev-local", env={**pip, "UV_NO_CONFIG": "1"})
+        self.assertEqual(self.calls()[0]["env"]["PIP_INDEX_URL"], "https://pypi.example/simple")
+
+    def test_docker_registry_precedence_and_credentials(self):
+        self.configure("docker")
+        settings = {"STUB_PIP_CONFIG": "global.index-url='https://pypi.example/simple'\n",
+                    "STUB_NPM_REGISTRY": "https://npm.example/"}
+        result = self.devctl("dev-lakebase", env={
+            **settings, "PIP_INDEX_URL": "https://exported.example/simple",
+            "UV_DEFAULT_INDEX": "https://uv.example/simple", "NPM_REGISTRY": "https://exported.example/npm/",
+        })
+        self.assertEqual(result.returncode, 0, result.stderr)
+        docker = self.calls()[-1]
+        self.assertEqual(docker["env"]["PIP_INDEX_URL"], "https://exported.example/simple")
+        self.assertEqual(docker["env"]["NPM_REGISTRY"], "https://exported.example/npm/")
+
+        self.log.unlink()
+        result = self.devctl("compose", "build", env={**settings, "UV_DEFAULT_INDEX": "https://uv.example/simple"})
+        self.assertEqual(self.calls()[0]["env"]["PIP_INDEX_URL"], "https://uv.example/simple")
+
+        self.log.unlink()
+        result = self.devctl("dev-local", env={
+            "STUB_PIP_CONFIG": "global.index-url='https://user:secret@pypi.example/simple'\n",
+            "STUB_NPM_REGISTRY": "https://token@npm.example/",
+        })
+        self.assertEqual(result.returncode, 0, result.stderr)
+        [call] = self.calls()
+        self.assertEqual(call["env"]["PIP_INDEX_URL"], "")
+        self.assertEqual(call["env"]["NPM_REGISTRY"], "")
+        self.assertIn("contains credentials", result.stderr)
+        self.assertNotIn("secret", result.stderr)
 
     def test_context_id_skips_a_python3_that_cannot_run(self):
         # On Windows the Microsoft Store alias is on PATH but only prints an install hint.

@@ -131,9 +131,19 @@ branch names. This isolates containers, networks, images, and `postgres-data`
 volumes between feature branches.
 
 The Compose build downloads packages from the public PyPI and npm registries
-(`pypi.org` and `registry.npmjs.org`). It does not read your pip or npm settings,
-so to use a private index or mirror, export `PIP_INDEX_URL` and `NPM_REGISTRY`
-before `make dev-local`, for example
+(`pypi.org` and `registry.npmjs.org`) unless your machine is set up to use a
+private index or mirror. Before `make dev-local`, `make dev-lakebase`, and
+`make compose`, the scripts look for one in this order and print what they chose:
+
+- Python: `PIP_INDEX_URL`, `UV_DEFAULT_INDEX`, `UV_INDEX_URL`, the default index
+  in your uv config (`~/.config/uv/uv.toml`, then `/etc/uv/uv.toml`), then
+  `pip config`.
+- npm: `NPM_REGISTRY`, then `npm config get registry`.
+
+Only the URL is passed to Docker, so a registry that needs a login token still
+fails. URLs with embedded credentials are skipped with a warning, because build
+arguments are stored in the image history. To override detection, export the
+variable, for example
 `export PIP_INDEX_URL=https://pypi.example.com/simple NPM_REGISTRY=https://npm.example.com/`.
 
 Docker assigns each development context a free loopback port for the
