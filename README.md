@@ -130,8 +130,21 @@ and Lakebase branch. Cursor worktrees reuse the ID embedded in an exact
 branch names. This isolates containers, networks, images, and `postgres-data`
 volumes between feature branches.
 
-The Compose build uses the Databricks PyPI and npm proxies by default. Override
-`PIP_INDEX_URL` or `NPM_REGISTRY` when different package indexes are required.
+The Compose build downloads packages from the public PyPI and npm registries
+(`pypi.org` and `registry.npmjs.org`) unless your machine is set up to use a
+private index or mirror. Before `make dev-local`, `make dev-lakebase`, and
+`make compose`, the scripts look for one in this order and print what they chose:
+
+- Python: `PIP_INDEX_URL`, `UV_DEFAULT_INDEX`, `UV_INDEX_URL`, the default index
+  in your uv config (`~/.config/uv/uv.toml`, then `/etc/uv/uv.toml`), then
+  `pip config`.
+- npm: `NPM_REGISTRY`, then `npm config get registry`.
+
+Only the URL is passed to Docker, so a registry that needs a login token still
+fails. URLs with embedded credentials are skipped with a warning, because build
+arguments are stored in the image history. To override detection, export the
+variable, for example
+`export PIP_INDEX_URL=https://pypi.example.com/simple NPM_REGISTRY=https://npm.example.com/`.
 
 Docker assigns each development context a free loopback port for the
 storefront; `make url` prints it. Append `/supplier` for the supplier view or

@@ -20,7 +20,7 @@ services:
       context: .
       dockerfile: Dockerfile
       args:
-        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi-proxy.cloud.databricks.com/simple}
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
     command:
       - sh
       - -c
@@ -58,7 +58,7 @@ services:
       context: frontend
       dockerfile: Dockerfile
       args:
-        NPM_REGISTRY: ${NPM_REGISTRY:-https://npm-proxy.cloud.databricks.com/}
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org/}
     ports:
       - target: 80
         published: "0"
