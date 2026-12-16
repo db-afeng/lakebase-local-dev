@@ -3,8 +3,8 @@ from fastapi import APIRouter, Query, HTTPException
 from psycopg import errors as pg_errors
 from pydantic import BaseModel, ConfigDict, Field
 
+from server.auth import CurrentCustomerId
 from server.db import DB_SCHEMA, pool, read_connection
-from server.routes.cart import DEMO_CUSTOMER_ID
 from server.schema_detector import (
     table_exists,
     column_exists,
@@ -284,8 +284,8 @@ def get_product(product_id: int):
 
 
 @router.post("/products/{product_id}/reviews", status_code=201)
-def create_review(product_id: int, review: ReviewIn):
-    """Post a review as the demo customer. Responds 201 with the new review id."""
+def create_review(product_id: int, review: ReviewIn, customer_id: CurrentCustomerId):
+    """Post a review as the signed-in customer. Responds 201 with the new review id."""
     if not reviews_available():
         raise HTTPException(
             status_code=503,
@@ -306,17 +306,14 @@ def create_review(product_id: int, review: ReviewIn):
                         VALUES (%s, %s, %s, %s, %s)
                         RETURNING id
                         """,
-                        (product_id, DEMO_CUSTOMER_ID, review.rating, review.title or None, review.comment),
+                        (product_id, customer_id, review.rating, review.title or None, review.comment),
                     )
                     review_id = cur.fetchone()[0]
     except HTTPException:
         raise
     except pg_errors.ForeignKeyViolation:
-        # The only foreign key left after the product check is the demo customer row.
-        raise HTTPException(
-            status_code=409,
-            detail=f"Demo customer {DEMO_CUSTOMER_ID} does not exist; seed the database.",
-        )
+        # The only foreign key left after the product check is the customer row.
+        raise HTTPException(status_code=401, detail="Session is invalid")
     except Exception as e:
         if "does not exist" in str(e):
             invalidate_cache()
