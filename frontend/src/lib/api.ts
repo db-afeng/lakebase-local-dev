@@ -89,6 +89,7 @@ export interface Account {
   id: number;
   name: string;
   email: string;
+  address: string | null;
   loyalty_points?: number;
   email_verified?: boolean;
   loyalty_tier?: string;
@@ -229,6 +230,18 @@ export function clearCartApi() {
   return api<{ message: string }>('/api/cart/clear', { method: 'POST' });
 }
 
-export function checkoutApi() {
-  return api<CheckoutResult>('/api/orders/checkout', { method: 'POST' });
+export function checkoutApi(address: string) {
+  return api<CheckoutResult>('/api/orders/checkout', { method: 'POST', body: { address } });
+}
+
+export function loginApi(email: string) {
+  return api<Account>('/api/account/login', { method: 'POST', body: { email } });
+}
+
+export function signupApi(body: { name: string; email: string; address: string | null }) {
+  return api<Account>('/api/account/signup', { method: 'POST', body });
+}
+
+export function logoutApi() {
+  return api<null>('/api/account/logout', { method: 'POST' });
 }

@@ -1,6 +1,6 @@
-import { Button, Card, CardContent, CardHeader, CardTitle } from '@databricks/appkit-ui/react';
-import { Minus, Plus, ShoppingBag, ShoppingCart, Trash2, TriangleAlert } from 'lucide-react';
-import { useState } from 'react';
+import { Button, Card, CardContent, CardHeader, CardTitle, Label, Textarea } from '@databricks/appkit-ui/react';
+import { MapPin, Minus, Plus, ShoppingBag, ShoppingCart, Trash2, TriangleAlert } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { toast } from 'sonner';
 import { LoyaltyTierBadge } from '@/components/badges';
@@ -14,16 +14,22 @@ const UNAVAILABLE_HINT =
   'Checkout is temporarily unavailable while the orders system is being recovered. Your cart is safe.';
 
 export function CartPage() {
-  const { cart, features, updateQuantity, clearCart, refreshCart, refreshAccount } = useApp();
+  const { account, cart, features, updateQuantity, clearCart, refreshCart, refreshAccount } = useApp();
+  const savedAddress = account?.address ?? '';
+  const [address, setAddress] = useState(savedAddress);
   const [placing, setPlacing] = useState(false);
   const [checkoutError, setCheckoutError] = useState('');
   const navigate = useNavigate();
+
+  useEffect(() => {
+    setAddress(savedAddress);
+  }, [savedAddress]);
 
   const checkout = async () => {
     setPlacing(true);
     setCheckoutError('');
     try {
-      const result = await checkoutApi();
+      const result = await checkoutApi(address);
       toast.success(
         result.points_earned
           ? `${result.message} You earned ${result.points_earned} loyalty points.`
@@ -33,7 +39,8 @@ export function CartPage() {
       invalidateFetchCache('/api/shop/');
       invalidateFetchCache('/api/insights');
       await refreshCart();
-      if (features.loyalty_active) await refreshAccount();
+      // Checkout saves the address to the account, and may award loyalty points.
+      await refreshAccount();
       navigate('/orders');
     } catch (e) {
       // The backend returns 503 with a `detail` when the orders table is missing (PITR recovery).
@@ -125,6 +132,22 @@ export function CartPage() {
           <CardTitle>Order summary</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
+          <div className="space-y-1">
+            <Label htmlFor="checkout-address" className="flex items-center gap-1.5">
+              <MapPin className="h-4 w-4 text-muted-foreground" /> Delivery address
+              <span className="font-normal text-muted-foreground">(optional)</span>
+            </Label>
+            <Textarea
+              id="checkout-address"
+              autoComplete="street-address"
+              maxLength={1000}
+              rows={3}
+              placeholder="Add an address for this order"
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+            />
+            <p className="text-xs text-muted-foreground">We save this address to your account for next time.</p>
+          </div>
           <div className="flex justify-between">
             <span>Items</span>
             <span className="tabular-nums">{cart.item_count}</span>

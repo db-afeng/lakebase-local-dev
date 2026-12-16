@@ -1,7 +1,7 @@
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from '@databricks/appkit-ui/react';
-import { ExternalLink, ShoppingBag, ShoppingCart, Shield, Store } from 'lucide-react';
+import { ExternalLink, LogOut, ShoppingBag, ShoppingCart, Shield, Store, User } from 'lucide-react';
 import { Suspense, lazy } from 'react';
-import { Link, NavLink, Outlet, RouterProvider, createBrowserRouter } from 'react-router';
+import { Link, NavLink, Outlet, RouterProvider, createBrowserRouter, useNavigate } from 'react-router';
 import { useTheme } from 'next-themes';
 import { Toaster } from 'sonner';
 import { LoyaltyTierBadge } from '@/components/badges';
@@ -9,6 +9,7 @@ import { RuntimeChips } from '@/components/runtime';
 import { ThemeProvider, ThemeToggle } from '@/components/theme';
 import { AppProvider, useApp } from '@/lib/store';
 import { prefetch } from '@/lib/useFetch';
+import { AuthPage } from '@/pages/AuthPage';
 import { CartPage } from '@/pages/CartPage';
 import { HomePage } from '@/pages/HomePage';
 import { OrdersPage } from '@/pages/OrdersPage';
@@ -26,8 +27,13 @@ const navClass = ({ isActive }: { isActive: boolean }) =>
   }`;
 
 function Layout() {
-  const { cart, features, runtime, account } = useApp();
-  const { resolvedTheme } = useTheme();
+  const { cart, features, runtime, account, logout } = useApp();
+  const navigate = useNavigate();
+  const signOut = async () => {
+    await logout();
+    // The next shopper starts on the home page rather than wherever this one left off.
+    void navigate('/');
+  };
   return (
     <div className="min-h-screen bg-background flex flex-col">
       <header className="sticky top-0 z-10 border-b bg-background/95 backdrop-blur">
@@ -81,6 +87,11 @@ function Layout() {
                 <Shield className="h-3 w-3" /> Verified
               </Badge>
             )}
+            {account && (
+              <span className="flex items-center gap-1.5 text-sm font-medium" title={account.email}>
+                <User className="h-4 w-4 text-muted-foreground" /> {account.name}
+              </span>
+            )}
             <ThemeToggle />
             <Button asChild variant="outline" size="sm">
               <Link to="/cart" aria-label={`Cart, ${cart.item_count} items`}>
@@ -93,6 +104,9 @@ function Layout() {
                 )}
               </Link>
             </Button>
+            <Button variant="ghost" size="icon" aria-label="Log out" title="Log out" onClick={() => void signOut()}>
+              <LogOut className="h-4 w-4" />
+            </Button>
           </div>
         </div>
       </header>
@@ -102,7 +116,6 @@ function Layout() {
       <footer className="border-t py-4 text-center text-xs text-muted-foreground">
         DataCart storefront · FastAPI backend · Databricks Lakebase
       </footer>
-      <Toaster position="bottom-right" richColors theme={resolvedTheme === 'dark' ? 'dark' : 'light'} />
     </div>
   );
 }
@@ -147,11 +160,30 @@ const router = createBrowserRouter([
   },
 ]);
 
+function AppToaster() {
+  const { resolvedTheme } = useTheme();
+  return <Toaster position="bottom-right" richColors theme={resolvedTheme === 'dark' ? 'dark' : 'light'} />;
+}
+
+/** Every storefront route needs a customer, so signed-out visitors only see the login and signup page. */
+function SessionGate() {
+  const { account, accountLoading } = useApp();
+  if (accountLoading) {
+    return (
+      <div className="mx-auto max-w-md px-4 py-20">
+        <Skeleton className="h-80" />
+      </div>
+    );
+  }
+  return account ? <RouterProvider router={router} /> : <AuthPage />;
+}
+
 export default function App() {
   return (
     <ThemeProvider>
       <AppProvider>
-        <RouterProvider router={router} />
+        <SessionGate />
+        <AppToaster />
       </AppProvider>
     </ThemeProvider>
   );

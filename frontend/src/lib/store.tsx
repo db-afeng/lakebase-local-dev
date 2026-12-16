@@ -5,6 +5,7 @@ import {
   addToCartApi,
   api,
   clearCartApi,
+  logoutApi,
   NO_FEATURES,
   updateCartApi,
   type Account,
@@ -12,12 +13,17 @@ import {
   type Features,
   type Runtime,
 } from './api';
+import { invalidateFetchCache } from './useFetch';
 
 interface AppState {
   runtime: Runtime | null;
   features: Features;
   cart: Cart;
   account: Account | null;
+  /** True until the first /api/account check settles, so the app can wait before choosing a screen. */
+  accountLoading: boolean;
+  signIn: (account: Account) => void;
+  logout: () => Promise<void>;
   refreshCart: () => Promise<void>;
   refreshAccount: () => Promise<void>;
   addToCart: (productId: number, name: string) => Promise<boolean>;
@@ -33,6 +39,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [features, setFeatures] = useState<Features>(NO_FEATURES);
   const [cart, setCart] = useState<Cart>(EMPTY_CART);
   const [account, setAccount] = useState<Account | null>(null);
+  const [accountLoading, setAccountLoading] = useState(true);
+  const accountId = account?.id ?? null;
 
   const refreshCart = useCallback(async () => {
     try {
@@ -45,28 +53,53 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const refreshAccount = useCallback(async () => {
     try {
       setAccount(await api<Account>('/api/account'));
-    } catch {
-      setAccount(null);
+    } catch (e) {
+      // 401 means the session cookie is missing or no longer matches a customer.
+      // Other failures keep the current account so a transient error does not sign the shopper out.
+      if (e instanceof ApiError && e.status === 401) setAccount(null);
     }
   }, []);
 
   useEffect(() => {
     api<Runtime>('/api/runtime').then(setRuntime, () => setRuntime(null));
-    void refreshCart();
+    void refreshAccount().finally(() => setAccountLoading(false));
     // Optional tables can appear while the app is open, so keep checking the schema.
     const loadFeatures = () => api<Features>('/api/features').then(setFeatures, () => undefined);
     void loadFeatures();
     const timer = window.setInterval(() => void loadFeatures(), 30_000);
     return () => window.clearInterval(timer);
-  }, [refreshCart]);
+  }, [refreshAccount]);
 
+  // Loyalty and verification columns are optional; reload the profile when they appear or disappear.
   useEffect(() => {
-    if (features.loyalty_active || features.email_verified_active) {
-      void refreshAccount();
+    if (accountId !== null) void refreshAccount();
+  }, [accountId, features.loyalty_active, features.email_verified_active, refreshAccount]);
+
+  // Carts belong to a customer, so reload when the shopper changes and empty it when signed out.
+  useEffect(() => {
+    if (accountId !== null) {
+      void refreshCart();
     } else {
-      setAccount(null);
+      setCart(EMPTY_CART);
     }
-  }, [features.loyalty_active, features.email_verified_active, refreshAccount]);
+  }, [accountId, refreshCart]);
+
+  const signIn = useCallback((next: Account) => {
+    // Cached orders and products belong to the previous session.
+    invalidateFetchCache();
+    setAccount(next);
+    toast.success(`Welcome, ${next.name}!`);
+  }, []);
+
+  const logout = useCallback(async () => {
+    try {
+      await logoutApi();
+    } catch {
+      // Clearing local state still signs the shopper out of this tab.
+    }
+    invalidateFetchCache();
+    setAccount(null);
+  }, []);
 
   const addToCart = useCallback(
     async (productId: number, name: string) => {
@@ -115,13 +148,29 @@ export function AppProvider({ children }: { children: ReactNode }) {
       features,
       cart,
       account,
+      accountLoading,
+      signIn,
+      logout,
       refreshCart,
       refreshAccount,
       addToCart,
       updateQuantity,
       clearCart,
     }),
-    [runtime, features, cart, account, refreshCart, refreshAccount, addToCart, updateQuantity, clearCart],
+    [
+      runtime,
+      features,
+      cart,
+      account,
+      accountLoading,
+      signIn,
+      logout,
+      refreshCart,
+      refreshAccount,
+      addToCart,
+      updateQuantity,
+      clearCart,
+    ],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
